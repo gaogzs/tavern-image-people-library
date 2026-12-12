@@ -1,82 +1,85 @@
-# image-people-library
+> **本仓库已从 Skill 改为插件。** 原 `image-people-library` Skill 已删除：它要求讲述模型自己扫端口、拼 JSON、处理 409 冲突，实际跑起来不可靠。现在是 Tavern 插件 `dsh-tavern-people-library`，注册两个工具，读写逻辑全在代码里。
+>
+> 仓库名沿用了旧的（`tavern-skill-image-people-library`），内容与名称不符时以本文为准。
 
-给 **DSH Tavern** 的 `dsh-tavern-image` 插件用的 Skill：让 Agent 在开局生成人设、或剧情里出现新角色时，**自动把角色外观写进人物库**，之后每张图复用同一串 tag —— 不用参考图锁脸，也不会有 IPAdapter 那种条纹伪影。
+# dsh-tavern-people-library
 
-## 它解决什么问题
+DSH Tavern 插件：把正文里值得复用的角色外观写进 **DSH 生图插件**（`dsh-tavern-image`）的人物库，跨局复用同一串外观 tag。
 
-DSH 生图插件的人物库（`人物库` 面板）可以存角色的英文 tag，出图时通过人物宏复用。但填入一直靠手动。这个 Skill 把判断和落盘都交给 Agent：
+以前这是一份 Skill，要模型自己扫端口、读 revision、拼 JSON、处理 409 冲突。现在是插件里的两个工具，那些事都在代码里做完了。
 
-- **谁值得入库**：Agent 自己读正文判断——主角、有专名且复现的 NPC、玩家明说记住的；守卫、侍者、司机、围观群众这类一次性路人**由 Agent 自己滤掉**；
-- **什么时候入库**：① 三张通用设定卡开局首轮生成主要角色人设后；② `stat_data.关系` 出现新键；③ 玩家明说「记住这个角色」；
-- **怎么写**：把中文散文拆成 `traits` 的 12 个英文 tag 块（`face` / `bodySFW` / `lowerSFW` / `negative` …）与 `outfits` 套装，只写可见事实，不写镜头、画风词和情绪。
+## 工具
 
-## 关键实现细节（踩过的坑）
+| 工具 | 作用 |
+|---|---|
+| `save_image_character` | 写入/合并一条人物记录。命中同名或别名时**只补空字段**，已有内容不覆盖；服装按名字合并 |
+| `list_image_characters` | 查人物库现有记录（id、姓名、别名、已填字段、服装名），用来查重 |
 
-**不要直写 `definitions.json`。** 插件的 `definitionStore` 只在启动时读一次盘，面板和工具读的是内存副本：直写既看不到，又会被下一次保存覆盖。
-
-正确通道是工作台的 HTTP 接口，带 `revision` 做 compare-and-set：
-
-```
-GET  /dsh-tavern-gen/api/state
-POST /dsh-tavern-gen/api/save
-```
-
-- 新建记录要传**整个 `characters` 数组**（读全量 → 追加 → 整组写回）；`item` 只用于修改已有记录，写不存在的 id 会 404。
-- 端口不固定，Skill 里教的是**扫本地监听端口**找到返回 `characters.revision` 的那个。某些端口（如 4310）对所有路径都返回加密字节，那是宿主 IPC，不是这个接口。
-- 写完后用 `read_character` 复核——这是唯一算数的验收标准。
+两个工具都在 `play` / `card` / `story` 模式下可见。
 
 ## 安装
 
-Skill 就是一个 Markdown 目录，复制到 DSH Tavern 的 skills 目录即可。
+1. 把整个目录放到
 
-**Windows（PowerShell）**
+   ```
+   <profile-data>/tavern/data/plugins/dsh-tavern-people-library/
+   ```
+
+2. 重启 DSH Tavern
+3. 插件面板里确认 `dsh-tavern-people-library` 已启用
+
+也可以直接跑仓库里的 `install.ps1`：
 
 ```powershell
-.\install.ps1
+git clone https://github.com/gaogzs/tavern-skill-image-people-library.git
+cd tavern-skill-image-people-library
+pwsh -File install.ps1 -DataDir "$env:USERPROFILE\.dsh\profile-data\tavern\data"
 ```
 
-**macOS / Linux**
+## 卸载
 
-```bash
-./install.sh
-```
+1. 删掉 `<profile-data>/tavern/data/plugins/dsh-tavern-people-library/\` 整个目录
+2. 重启 DSH Tavern
 
-**手动**：把 `image-people-library/` 整个目录复制到
-
-```
-<profile-data>/tavern/data/skills/image-people-library/
-```
-
-Windows 默认路径通常是：
-
-```
-C:\Users\<你>\.dsh\profile-data\tavern\data\skills\
-```
-
-放好后重启 Tavern（或刷新设置），在 Skill 列表里应能看到 `image-people-library`。
+人物库里的记录仍然留在 `dsh-tavern-image/definitions.json`，卸载插件不会删数据。
 
 ## 依赖
 
-- **DSH Tavern** + `dsh-tavern-image` 插件（人物库、`read_character`、工作台接口都来自它）；
-- Skill 里提到的「三张通用设定卡」是作者自制的设定卡（神盾市 / 天幕城 / 坠星陆）。**用别的卡也能用**，只是触发时机里「`stat_data.关系` 新增键」这条要换成你自己卡的变量名；没有关系变量时退化为从正文里挑具名且有外观描写的角色。
+- `dsh-tavern-image` 已启用，且界面至少打开过一次（它自己起 HTTP 接口，插件靠它读写人物库）
+- 插件**不直写** `definitions.json`：那个文件只在生图插件启动时被读一次，直写既看不到也会被覆盖
 
-## 用法
+## 它自己处理掉的事
 
-装好后照常游玩即可。想手动触发时说一句：
+- **端口发现**：工作台端口每次启动都变（实测 10962 → 11367）。插件先解析 `netstat`/`ss` 的监听端口，逐个探测 `GET /dsh-tavern-gen/api/state` 直到命中，结果缓存；任何一次写失败就重扫
+- **revision 冲突**：`409` 或 `REVISION/CONFLICT` 时重读、重合并、重写，最多三次
+- **字段白名单**：`traits` 只接受 12 个键（`feature / face / faceBack / bodySFW / bodySFWBack / lowerSFW / lowerSFWBack / bodyNSFW / bodyNSFWBack / lowerNSFW / lowerNSFWBack / negative`），多一个键直接返回可读错误，而不是让模型撞 `INVALID_ARGUMENT`
+- **自动补默认服装**：新建记录时若没给 `outfits`，自动建一套 `default: true` 的「常服」
 
-> 把这个角色存进人物库
-> 把正文里出现的那几个人入库
+## 写入什么
 
-Agent 会按 Skill 判断、拆 tag、走接口写入，并报告「新增了谁 / 合并了谁 / 跳过了谁（附理由）」。
+只写**跨局不变**的外观：发色发型、瞳色、五官、体型、印记、惯用服装。
 
-## 文件
+不写：当前穿着（那是 MVU 的 `主角/当前穿着` 和生图插件的 `current.outfit` 管的）、情绪、动作、镜头、画风词。
+
+主体范围：主角、玩家角色、有专名且正文给过外貌的主要 NPC、玩家明确要求记住的人。守卫、侍者、司机、群演这类一次性路人不要入库。
+
+## 与配图插件的关系
 
 ```
-image-people-library/SKILL.md    Skill 本体（含字段模板、tag 规范、脚本骨架）
-install.ps1                      Windows 安装脚本
-install.sh                       macOS / Linux 安装脚本
+本插件 save_image_character
+      ↓ HTTP（读 state → 合并 → 带 revision 写回）
+dsh-tavern-image 的内存 definitionsStore + definitions.json + backups/
+      ↓
+人物库面板 / 出图时的外貌宏
 ```
+
+生图插件也把自己的人物库注册成只读 provider（`tavern.registerImageLibrary`），但那是给别人**读**的，写入没有跨插件通道，所以只能走它的 HTTP 接口。
+
+## 已知限制
+
+- 生图插件没启动、或没打开过工作台界面时，工具会报「找不到配图工作台接口」
+- 同一角色不同形态（变身、伪装）不新建第二条：把差异写进 `traits.face` 或单独建一套 `outfits`
 
 ## 许可
 
-未附许可文件。要开源给别人用，建议自行补一个（MIT 最省事）。
+MIT

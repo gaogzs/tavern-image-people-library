@@ -1,0 +1,38 @@
+{
+  "name": "dsh-tavern-people-library",
+  "version": "1.0.0",
+  "description": "DSH Tavern 人物库入库插件：把正文里值得复用的角色外观写进生图插件的人物库。注册 save_image_character / list_image_characters 两个工具，内部完成找接口、读 revision、合并、冲突重试。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gaogzs/tavern-skill-image-people-library.git"
+  },
+  "homepage": "https://github.com/gaogzs/tavern-skill-image-people-library#readme",
+  "bugs": {
+    "url": "https://github.com/gaogzs/tavern-skill-image-people-library/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "tavernApiVersion": 8
+    }
+  },
+  "keywords": [
+    "dsh-tavern",
+    "tavern-plugin",
+    "image"
+  ],
+  "license": "MIT"
+}
