@@ -17,6 +17,17 @@ DSH Tavern 插件：把正文里值得复用的角色外观写进 **DSH 生图�
 
 两个工具都在 `play` / `card` / `story` 模式下可见。
 
+## 每条消息下方的「扫描人物入库」按钮（浏览器侧）
+
+每条已写完的助手消息下方都有一个「扫描人物入库」按钮（`client.js` 用 `tavernUi.registerMessageAction` 注册）。
+
+点一下，宿主侧会：读这一轮的正文 → 用这局的后台模型（`tavern.runTask`）挑出正文里有专名、写到外貌的角色 → 整理成人物库记录 → 逐条走 `saveCharacter` 合并写入（只补空字段）。扫完会在该轮下面挂一条结果提示（自定义媒体项 `dsh-tavern-people-library/scan-note`），同轮只留最新一条。
+
+- 需要这局配置了后台模型，否则按钮会报错（错误会显示在酒馆的错误提示里）。
+- 扫描用的是同一套入库标准：只收主角/玩家角色/有专名且写到外貌的主要 NPC/玩家要求记住的人，只写跨局不变的外观，正文没写的不编。
+- 模型回复解析容忍代码围栏和前后说明文字；多出来的字段会被丢掉，不会因为模型多写一个键就整条失败。
+- 修改 `client.js` 刷新页面即生效；修改宿主侧 `lib/*.js` 需要完整重启 DSH。
+
 ## 与生图插件自带「角色自动更新」的分工
 
 生图插件自己有个 `characterAutoUpdate`（默认开启）。两条通路写的是**不同地方**，不会互相覆盖：
@@ -93,7 +104,7 @@ pwsh -File install.ps1 -DataDir "$env:USERPROFILE\.dsh\profile-data\tavern\data"
 
 ## 它自己处理掉的事
 
-- **端口发现**：工作台端口每次启动都变（实测 10962 → 11367）。插件先解析 `netstat`/`ss` 的监听端口，逐个探测 `GET /dsh-tavern-gen/api/state` 直到命中，结果缓存；任何一次写失败就重扫
+- **工作台地址与认证**：工作台接口挂在 DSH 的 WebServer 上（`/dsh-tavern-gen/api/*`），且是 `auth: 'required'` 路由——匿名请求会 401。插件启动时用 `connection.authentication.register()` 注册一个**只认本插件专属随机请求头**的认证器（把 `connection.createPeer({ principal: { kind: 'owner' } })` 作为承认的 Peer），再用 `webServer.getOrigin()` 拿到地址直接请求；随机串每次启动新生成、只在内存里，不落盘。宿主没有 `connection`/`webServer` 的老版本才退回旧版「扫监听端口」的探测
 - **revision 冲突**：`409` 或 `REVISION/CONFLICT` 时重读、重合并、重写，最多三次
 - **字段白名单**：`traits` 只接受 12 个键（`feature / face / faceBack / bodySFW / bodySFWBack / lowerSFW / lowerSFWBack / bodyNSFW / bodyNSFWBack / lowerNSFW / lowerNSFWBack / negative`），多一个键直接返回可读错误，而不是让模型撞 `INVALID_ARGUMENT`
 - **自动补默认服装**：新建记录时若没给 `outfits`，自动建一套 `default: true` 的「常服」

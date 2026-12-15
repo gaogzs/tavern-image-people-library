@@ -1,15 +1,17 @@
 {
   "name": "dsh-tavern-people-library",
-  "version": "1.0.0",
-  "description": "DSH Tavern 人物库入库插件：把正文里值得复用的角色外观写进生图插件的人物库。注册 save_image_character / list_image_characters 两个工具，内部完成找接口、读 revision、合并、冲突重试。",
+  "version": "1.1.0",
+  "description": "DSH Tavern 人物库入库插件：把值得复用的角色外观写进生图插件的人物库。注册 save_image_character / list_image_characters 两个工具，并在每条写完的消息下方加「扫描人物入库」按钮（后台模型读该轮正文、挑出角色外观并合并写入）。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./client": "./client.js",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
+    "client.js",
     "cordis.patch.yml",
     "README.md"
   ],
@@ -24,6 +26,12 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "dsh-tavern-plugin"
+      ]
     },
     "compatibility": {
       "tavernApiVersion": 8
