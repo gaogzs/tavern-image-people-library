@@ -1,7 +1,9 @@
 // dsh-tavern-people-library 浏览器侧：
-// 1) 每条已写完的助手消息下方加一个「扫描人物入库」动作（tavernUi.registerMessageAction），
-//    并把它改造成 24px 图标按钮、摆进酒馆自带的正文操作栏（复制 / 编辑 / 生图 那一排）；
-// 2) 为宿主挂在消息下的扫描结果提示（自定义媒体项）提供显示方式。
+// 1) 每条已写完的助手消息下方加两个动作（tavernUi.registerMessageAction）：
+//    「扫描人物入库」——扫描本段正文里的角色、写进人物库；
+//    「同步人物库到本局」——把人物库当前保存项同步进这一局（清掉本局旧的角色覆盖）。
+//    两者都被改造成 24px 的小图标按钮，摆进酒馆自带的正文操作栏那一排（复制 / 编辑 / 生图 左边）；
+// 2) 为宿主挂在消息下的扫描 / 同步结果提示（自定义媒体项）提供显示方式。
 // 这个文件由浏览器直接加载，不需要打包；load 的 id 必须和 package.json 的 name 一致。
 window.__ModuleLoader__.load({
   id: 'dsh-tavern-people-library',
@@ -9,8 +11,13 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
-    const ACTION_LABEL = '扫描人物入库'
-    const MARK = 'data-dsh-pl-scan'
+    const SCAN_LABEL = '扫描人物入库'
+    const SYNC_LABEL = '同步人物库到本局'
+    const ACTIONS = [
+      { id: 'scan', attr: 'scan', label: SCAN_LABEL, prefix: '扫描人物入库' },
+      { id: 'sync', attr: 'sync', label: SYNC_LABEL, prefix: '同步人物库到本局' },
+    ]
+    const MARK = 'data-dsh-pl-action'
     const STYLE_ID = 'dsh-tavern-people-library-style'
     const ROW_SELECTOR = '.dsh-tavern-story-transcript-row'
     const BAR_SELECTOR = '.dsh-tavern-story-row-actions'
@@ -19,19 +26,26 @@ window.__ModuleLoader__.load({
     const GAP = 5 // 和操作栏图标之间的 gap 一致
     const ICON_SIZE = 24
 
-    // 人物剪影 + 加号，当作图标按钮的图形（用 mask 染成 currentColor）
-    const ICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'>"
+    // 人物剪影 + 加号（扫描入库）
+    const SCAN_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'>"
       + "<circle cx='6' cy='4.9' r='2.5'/>"
       + "<path d='M1.7 13.3c0-2.4 1.9-4 4.3-4 1 0 1.9.2 2.6.7'/>"
       + "<path d='M11.9 9.3v4.3M9.75 11.45h4.3'/>"
       + "</svg>"
-    const ICON_URL = "url(\"data:image/svg+xml," + encodeURIComponent(ICON_SVG) + "\")"
+    // 两个循环箭头（从人物库同步到本局）
+    const SYNC_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'>"
+      + "<path d='M13.3 6.3A5.6 5.6 0 0 0 3.5 4.7'/>"
+      + "<path d='M2.7 9.7a5.6 5.6 0 0 0 9.8 1.6'/>"
+      + "<path d='M13.5 3.1v3.3h-3.3'/>"
+      + "<path d='M2.5 12.9v-3.3h3.3'/>"
+      + "</svg>"
+    const iconUrl = svg => "url(\"data:image/svg+xml," + encodeURIComponent(svg) + "\")"
 
     const CSS = [
       // 只有本插件按钮的容器：退出文档流，避免在正文下面多占一行；位移由脚本按下方操作栏计算
       '.' + WRAPPER_SELECTOR + ':has(> button[' + MARK + ']):not(:has(> button:not([' + MARK + ']))) {',
-      '  position: absolute; margin: 0; padding: 0; display: block; width: ' + ICON_SIZE + 'px; height: ' + ICON_SIZE + 'px;',
-      '  overflow: visible; pointer-events: none; z-index: 3;',
+      '  position: absolute; margin: 0; padding: 0; display: flex; align-items: center; gap: ' + GAP + 'px;',
+      '  width: auto; height: ' + ICON_SIZE + 'px; overflow: visible; pointer-events: none; z-index: 3;',
       '}',
       // 图标按钮本体：和 .dsh-tavern-story-row-action 一样的 24×24 小方块
       ROW_SELECTOR + ' button[' + MARK + '] {',
@@ -41,10 +55,12 @@ window.__ModuleLoader__.load({
       '  font-size: 0; line-height: 0; letter-spacing: 0; cursor: pointer; pointer-events: auto; flex: 0 0 auto;',
       '  transition: opacity .15s ease, background .15s ease, color .15s ease;',
       '}',
+      ROW_SELECTOR + ' button[' + MARK + '="scan"] { --dsh-pl-icon: var(--dsh-pl-scan-icon); }',
+      ROW_SELECTOR + ' button[' + MARK + '="sync"] { --dsh-pl-icon: var(--dsh-pl-sync-icon); }',
       ROW_SELECTOR + ' button[' + MARK + ']::before {',
       '  content: ""; display: block; width: 16px; height: 16px; background: currentColor;',
-      '  -webkit-mask: var(--dsh-pl-scan-icon) center / 16px 16px no-repeat;',
-      '  mask: var(--dsh-pl-scan-icon) center / 16px 16px no-repeat;',
+      '  -webkit-mask: var(--dsh-pl-icon) center / 16px 16px no-repeat;',
+      '  mask: var(--dsh-pl-icon) center / 16px 16px no-repeat;',
       '}',
       ROW_SELECTOR + ' button[' + MARK + ']:hover:not(:disabled) {',
       '  background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.14)); color: var(--dsw-alias-label-primary, inherit);',
@@ -67,31 +83,36 @@ window.__ModuleLoader__.load({
           document.head.appendChild(el)
         }
         el.textContent = CSS
-        document.documentElement.style.setProperty('--dsh-pl-scan-icon', ICON_URL)
+        const rootStyle = document.documentElement.style
+        rootStyle.setProperty('--dsh-pl-scan-icon', iconUrl(SCAN_SVG))
+        rootStyle.setProperty('--dsh-pl-sync-icon', iconUrl(SYNC_SVG))
       } catch {}
     }
 
-    /** 给本插件的消息按钮打标记（宿主渲染的按钮没有插件专属类名，只能按标签文字认）。 */
+    /** 给本插件的消息按钮打标记（宿主渲染的按钮没有插件专属类名，只能按标签文字认）。返回这些按钮的外层容器。 */
     function markButtons() {
-      const ours = []
+      const wraps = new Set()
       let buttons
-      try { buttons = document.querySelectorAll(WRAPPER_SELECTOR + ' > button') } catch { return ours }
+      try { buttons = document.querySelectorAll(WRAPPER_SELECTOR + ' > button') } catch { return [] }
       for (const btn of buttons) {
         const text = String(btn.textContent || '').trim()
-        if (!btn.hasAttribute(MARK) && !text.startsWith(ACTION_LABEL)) continue
-        if (!btn.hasAttribute(MARK)) btn.setAttribute(MARK, '')
-        if (btn.getAttribute('title') !== ACTION_LABEL) btn.setAttribute('title', ACTION_LABEL)
-        ours.push(btn)
+        let action = ACTIONS.find(item => btn.getAttribute(MARK) === item.attr)
+        if (!action) action = ACTIONS.find(item => text.startsWith(item.prefix))
+        if (!action) continue
+        if (btn.getAttribute(MARK) !== action.attr) btn.setAttribute(MARK, action.attr)
+        if (btn.getAttribute('title') !== action.label) btn.setAttribute('title', action.label)
+        const wrap = btn.parentElement
+        if (wrap && wrap.classList && wrap.classList.contains(WRAPPER_SELECTOR.slice(1))) wraps.add(wrap)
       }
-      return ours
+      return [...wraps]
     }
 
-    /** 把按钮挪进同一条消息的操作栏里：贴在第一个图标左侧，同一水平线。 */
-    function placeButton(btn) {
-      const row = btn.closest(ROW_SELECTOR)
+    /** 把本插件这一组图标挪进同一条消息的操作栏：贴在第一个图标左侧，同一水平线。 */
+    function placeGroup(wrap) {
+      const row = wrap.closest(ROW_SELECTOR)
       const bar = row && row.querySelector(BAR_SELECTOR)
-      if (!row || !bar) { btn.style.transform = ''; return }
-      btn.style.transform = ''
+      if (!row || !bar) { wrap.style.transform = ''; return }
+      wrap.style.transform = ''
       let first = null
       for (const el of bar.children) {
         if (el.classList && el.classList.contains(FOOTER_CLASS)) continue
@@ -102,17 +123,17 @@ window.__ModuleLoader__.load({
       }
       if (!first) return
       const target = first.getBoundingClientRect()
-      const own = btn.getBoundingClientRect()
+      const own = wrap.getBoundingClientRect()
       if (!own.width || !own.height) return
       const dx = (target.left - GAP - own.width) - own.left
       const dy = ((target.top + target.height / 2) - own.height / 2) - own.top
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
-      btn.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
+      wrap.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
     }
 
     function placeAll() {
-      for (const btn of markButtons()) {
-        try { placeButton(btn) } catch {}
+      for (const wrap of markButtons()) {
+        try { placeGroup(wrap) } catch {}
       }
     }
 
@@ -141,7 +162,7 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function noteText(data) {
+    function scanNoteText(data) {
       const created = Array.isArray(data?.created) ? data.created : []
       const merged = Array.isArray(data?.merged) ? data.merged : []
       const failed = Array.isArray(data?.failed) ? data.failed : []
@@ -154,6 +175,28 @@ window.__ModuleLoader__.load({
       return '人物库：' + parts.join('；')
     }
 
+    function syncNoteText(data) {
+      if (data?.ok === false) return '同步失败：' + (Array.isArray(data?.errors) && data.errors.length ? data.errors.join('；') : '未知原因')
+      const count = Number(data?.count) || 0
+      if (!count) return '人物库同步：人物库里没有可同步的角色'
+      return '人物库已同步到本局：' + count + ' 名角色（本局旧的角色覆盖已清空，接下来出图按人物库当前保存项）'
+    }
+
+    function noteView({ item, text }) {
+      const data = item?.data ?? {}
+      const hasProblem = (Array.isArray(data?.failed) && data.failed.length > 0) || data?.ok === false
+      return h('div', {
+        style: {
+          marginTop: 6, padding: '6px 10px', borderRadius: 8, fontSize: 12, lineHeight: 1.5,
+          background: hasProblem ? 'rgba(200,64,64,.10)' : 'rgba(40,140,120,.10)',
+          color: 'inherit', opacity: 0.92, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+        },
+        title: hasProblem && Array.isArray(data?.failed) && data.failed.length
+          ? data.failed.map(f => (f?.name || '?') + '：' + (f?.errors ?? []).join('；')).join('\n')
+          : undefined,
+      }, text(data))
+    }
+
     return {
       name: 'dsh-tavern-people-library',
       inject: ['tavernUi'],
@@ -163,9 +206,15 @@ window.__ModuleLoader__.load({
         try {
           ui.registerMessageAction({
             id: 'scan-characters',
-            label: ACTION_LABEL,
+            label: SCAN_LABEL,
             when: ({ settled, text }) => settled === true && String(text ?? '').trim().length > 0,
             run: ({ gameId, turn }) => ui.callHost('dsh-tavern-people-library/scan', { gameId, turn }),
+          })
+          ui.registerMessageAction({
+            id: 'sync-characters',
+            label: SYNC_LABEL,
+            when: ({ settled, text }) => settled === true && String(text ?? '').trim().length > 0,
+            run: ({ gameId, turn }) => ui.callHost('dsh-tavern-people-library/sync', { gameId, turn }),
           })
         } catch (error) {
           console.warn('[人物库插件] 注册消息按钮失败：' + (error?.message || error))
@@ -181,21 +230,11 @@ window.__ModuleLoader__.load({
         }
         try {
           if (typeof ui.registerMediaRenderer === 'function') {
-            ui.registerMediaRenderer('dsh-tavern-people-library/scan-note', ({ item }) => {
-              const data = item?.data ?? {}
-              const hasProblem = Array.isArray(data?.failed) && data.failed.length > 0
-              return h('div', {
-                style: {
-                  marginTop: 6, padding: '6px 10px', borderRadius: 8, fontSize: 12, lineHeight: 1.5,
-                  background: hasProblem ? 'rgba(200,64,64,.10)' : 'rgba(40,140,120,.10)',
-                  color: 'inherit', opacity: 0.92, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                },
-                title: hasProblem ? (data.failed ?? []).map(f => (f?.name || '?') + '：' + (f?.errors ?? []).join('；')).join('\n') : undefined,
-              }, noteText(data))
-            })
+            ui.registerMediaRenderer('dsh-tavern-people-library/scan-note', ({ item }) => noteView({ item, text: scanNoteText }))
+            ui.registerMediaRenderer('dsh-tavern-people-library/sync-note', ({ item }) => noteView({ item, text: syncNoteText }))
           }
         } catch (error) {
-          console.warn('[人物库插件] 注册扫描结果提示失败：' + (error?.message || error))
+          console.warn('[人物库插件] 注册结果提示失败：' + (error?.message || error))
         }
       },
     }
