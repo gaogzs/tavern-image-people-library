@@ -43,7 +43,7 @@ window.__ModuleLoader__.load({
 
     const CSS = [
       // 只有本插件按钮的容器：退出文档流，避免在正文下面多占一行；位移由脚本按下方操作栏计算
-      '.' + WRAPPER_SELECTOR + ':has(> button[' + MARK + ']):not(:has(> button:not([' + MARK + ']))) {',
+      WRAPPER_SELECTOR + ':has(> button[' + MARK + ']):not(:has(> button:not([' + MARK + ']))) {',
       '  position: absolute; margin: 0; padding: 0; display: flex; align-items: center; gap: ' + GAP + 'px;',
       '  width: auto; height: ' + ICON_SIZE + 'px; overflow: visible; pointer-events: none; z-index: 3;',
       '}',
@@ -122,11 +122,16 @@ window.__ModuleLoader__.load({
         if (r.width > 0 && r.height > 0) { first = el; break }
       }
       if (!first) return
+      // 用按钮本身的坐标量内容宽度：容器即使被拉成整行宽（:has 样式没生效时），也照样能算对
+      const ours = [...wrap.querySelectorAll('button[' + MARK + ']')]
+      if (!ours.length) return
       const target = first.getBoundingClientRect()
-      const own = wrap.getBoundingClientRect()
-      if (!own.width || !own.height) return
-      const dx = (target.left - GAP - own.width) - own.left
-      const dy = ((target.top + target.height / 2) - own.height / 2) - own.top
+      const ownFirst = ours[0].getBoundingClientRect()
+      const ownLast = ours[ours.length - 1].getBoundingClientRect()
+      const ownWidth = ownLast.right - ownFirst.left
+      if (!ownWidth || !ownFirst.height) return
+      const dx = (target.left - GAP - ownWidth) - ownFirst.left
+      const dy = ((target.top + target.height / 2) - ownFirst.height / 2) - ownFirst.top
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
       wrap.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
     }
