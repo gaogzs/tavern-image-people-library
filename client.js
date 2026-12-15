@@ -66,6 +66,8 @@ window.__ModuleLoader__.load({
       '  background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.14)); color: var(--dsw-alias-label-primary, inherit);',
       '}',
       ROW_SELECTOR + ' button[' + MARK + ']:disabled { cursor: default; }',
+      // 我们排在已有图标右边：给末尾的「用量 / 时间」留出两个图标的位置，免得叠在它上面
+      ROW_SELECTOR + ':has(button[' + MARK + ']) ' + BAR_SELECTOR + ' > .' + FOOTER_CLASS + ' { margin-left: ' + (ICON_SIZE * 2 + GAP * 2) + 'px; }',
       // 显隐跟操作栏一致：悬停该条消息才出现；最新一条常显；触屏常显
       ROW_SELECTOR + ' button[' + MARK + '] { opacity: 0; }',
       ROW_SELECTOR + ':hover button[' + MARK + '],',
@@ -107,31 +109,31 @@ window.__ModuleLoader__.load({
       return [...wraps]
     }
 
-    /** 把本插件这一组图标挪进同一条消息的操作栏：贴在第一个图标左侧，同一水平线。 */
+    /** 把本插件这一组图标挪进同一条消息的操作栏：接在已有图标右边（最右一个图标之后），同一水平线。 */
     function placeGroup(wrap) {
       const row = wrap.closest(ROW_SELECTOR)
       const bar = row && row.querySelector(BAR_SELECTOR)
       if (!row || !bar) { wrap.style.transform = ''; return }
       wrap.style.transform = ''
-      let first = null
+      let lastIcon = null
       for (const el of bar.children) {
         if (el.classList && el.classList.contains(FOOTER_CLASS)) continue
         const cs = getComputedStyle(el)
         if (cs.display === 'none' || cs.visibility === 'hidden') continue
         const r = el.getBoundingClientRect()
-        if (r.width > 0 && r.height > 0) { first = el; break }
+        if (r.width > 0 && r.height > 0) lastIcon = el
       }
-      if (!first) return
-      // 用按钮本身的坐标量内容宽度：容器即使被拉成整行宽（:has 样式没生效时），也照样能算对
+      if (!lastIcon) return
+      // 用按钮本身的坐标量内容位置：容器即使被拉成整行宽（:has 样式没生效时），也照样能算对
       const ours = [...wrap.querySelectorAll('button[' + MARK + ']')]
       if (!ours.length) return
-      const target = first.getBoundingClientRect()
+      const anchor = lastIcon.getBoundingClientRect()
       const ownFirst = ours[0].getBoundingClientRect()
       const ownLast = ours[ours.length - 1].getBoundingClientRect()
       const ownWidth = ownLast.right - ownFirst.left
       if (!ownWidth || !ownFirst.height) return
-      const dx = (target.left - GAP - ownWidth) - ownFirst.left
-      const dy = ((target.top + target.height / 2) - ownFirst.height / 2) - ownFirst.top
+      const dx = (anchor.right + GAP) - ownFirst.left
+      const dy = ((anchor.top + anchor.height / 2) - ownFirst.height / 2) - ownFirst.top
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
       wrap.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
     }
