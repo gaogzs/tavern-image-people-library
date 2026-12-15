@@ -1,6 +1,6 @@
 // dsh-tavern-people-library 浏览器侧：
-// 1) 每条已写完的助手消息下方加一个「扫描人物入库」按钮，点击后让宿主侧读这一轮正文、
-//    用这局的后台模型挑出角色外观并写进生图插件的人物库；
+// 1) 每条已写完的助手消息下方加一个「扫描人物入库」动作（tavernUi.registerMessageAction），
+//    并把它改造成 24px 图标按钮、摆进酒馆自带的正文操作栏（复制 / 编辑 / 生图 那一排）；
 // 2) 为宿主挂在消息下的扫描结果提示（自定义媒体项）提供显示方式。
 // 这个文件由浏览器直接加载，不需要打包；load 的 id 必须和 package.json 的 name 一致。
 window.__ModuleLoader__.load({
@@ -8,7 +8,138 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     const React = require('react')
     const h = React.createElement
-    const NON_EMPTY = (value) => String(value ?? '').trim().length > 0
+
+    const ACTION_LABEL = '扫描人物入库'
+    const MARK = 'data-dsh-pl-scan'
+    const STYLE_ID = 'dsh-tavern-people-library-style'
+    const ROW_SELECTOR = '.dsh-tavern-story-transcript-row'
+    const BAR_SELECTOR = '.dsh-tavern-story-row-actions'
+    const WRAPPER_SELECTOR = '.dsh-tavern-plugin-message-actions'
+    const FOOTER_CLASS = 'dsh-tavern-story-turn-footer'
+    const GAP = 5 // 和操作栏图标之间的 gap 一致
+    const ICON_SIZE = 24
+
+    // 人物剪影 + 加号，当作图标按钮的图形（用 mask 染成 currentColor）
+    const ICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'>"
+      + "<circle cx='6' cy='4.9' r='2.5'/>"
+      + "<path d='M1.7 13.3c0-2.4 1.9-4 4.3-4 1 0 1.9.2 2.6.7'/>"
+      + "<path d='M11.9 9.3v4.3M9.75 11.45h4.3'/>"
+      + "</svg>"
+    const ICON_URL = "url(\"data:image/svg+xml," + encodeURIComponent(ICON_SVG) + "\")"
+
+    const CSS = [
+      // 只有本插件按钮的容器：退出文档流，避免在正文下面多占一行；位移由脚本按下方操作栏计算
+      '.' + WRAPPER_SELECTOR + ':has(> button[' + MARK + ']):not(:has(> button:not([' + MARK + ']))) {',
+      '  position: absolute; margin: 0; padding: 0; display: block; width: ' + ICON_SIZE + 'px; height: ' + ICON_SIZE + 'px;',
+      '  overflow: visible; pointer-events: none; z-index: 3;',
+      '}',
+      // 图标按钮本体：和 .dsh-tavern-story-row-action 一样的 24×24 小方块
+      ROW_SELECTOR + ' button[' + MARK + '] {',
+      '  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;',
+      '  width: ' + ICON_SIZE + 'px; height: ' + ICON_SIZE + 'px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 6px;',
+      '  background: transparent; color: var(--dsw-alias-label-tertiary, #8a8f98);',
+      '  font-size: 0; line-height: 0; letter-spacing: 0; cursor: pointer; pointer-events: auto; flex: 0 0 auto;',
+      '  transition: opacity .15s ease, background .15s ease, color .15s ease;',
+      '}',
+      ROW_SELECTOR + ' button[' + MARK + ']::before {',
+      '  content: ""; display: block; width: 16px; height: 16px; background: currentColor;',
+      '  -webkit-mask: var(--dsh-pl-scan-icon) center / 16px 16px no-repeat;',
+      '  mask: var(--dsh-pl-scan-icon) center / 16px 16px no-repeat;',
+      '}',
+      ROW_SELECTOR + ' button[' + MARK + ']:hover:not(:disabled) {',
+      '  background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.14)); color: var(--dsw-alias-label-primary, inherit);',
+      '}',
+      ROW_SELECTOR + ' button[' + MARK + ']:disabled { cursor: default; }',
+      // 显隐跟操作栏一致：悬停该条消息才出现；最新一条常显；触屏常显
+      ROW_SELECTOR + ' button[' + MARK + '] { opacity: 0; }',
+      ROW_SELECTOR + ':hover button[' + MARK + '],',
+      ROW_SELECTOR + ':focus-within button[' + MARK + '],',
+      ROW_SELECTOR + ':has(' + BAR_SELECTOR + '[data-story-latest-actions]) button[' + MARK + '] { opacity: 1; }',
+      '@media (hover: none) { ' + ROW_SELECTOR + ' button[' + MARK + '] { opacity: 1; } }',
+    ].join('\n')
+
+    function ensureStyle() {
+      try {
+        let el = document.getElementById(STYLE_ID)
+        if (!el) {
+          el = document.createElement('style')
+          el.id = STYLE_ID
+          document.head.appendChild(el)
+        }
+        el.textContent = CSS
+        document.documentElement.style.setProperty('--dsh-pl-scan-icon', ICON_URL)
+      } catch {}
+    }
+
+    /** 给本插件的消息按钮打标记（宿主渲染的按钮没有插件专属类名，只能按标签文字认）。 */
+    function markButtons() {
+      const ours = []
+      let buttons
+      try { buttons = document.querySelectorAll(WRAPPER_SELECTOR + ' > button') } catch { return ours }
+      for (const btn of buttons) {
+        const text = String(btn.textContent || '').trim()
+        if (!btn.hasAttribute(MARK) && !text.startsWith(ACTION_LABEL)) continue
+        if (!btn.hasAttribute(MARK)) btn.setAttribute(MARK, '')
+        if (btn.getAttribute('title') !== ACTION_LABEL) btn.setAttribute('title', ACTION_LABEL)
+        ours.push(btn)
+      }
+      return ours
+    }
+
+    /** 把按钮挪进同一条消息的操作栏里：贴在第一个图标左侧，同一水平线。 */
+    function placeButton(btn) {
+      const row = btn.closest(ROW_SELECTOR)
+      const bar = row && row.querySelector(BAR_SELECTOR)
+      if (!row || !bar) { btn.style.transform = ''; return }
+      btn.style.transform = ''
+      let first = null
+      for (const el of bar.children) {
+        if (el.classList && el.classList.contains(FOOTER_CLASS)) continue
+        const cs = getComputedStyle(el)
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue
+        const r = el.getBoundingClientRect()
+        if (r.width > 0 && r.height > 0) { first = el; break }
+      }
+      if (!first) return
+      const target = first.getBoundingClientRect()
+      const own = btn.getBoundingClientRect()
+      if (!own.width || !own.height) return
+      const dx = (target.left - GAP - own.width) - own.left
+      const dy = ((target.top + target.height / 2) - own.height / 2) - own.top
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return
+      btn.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
+    }
+
+    function placeAll() {
+      for (const btn of markButtons()) {
+        try { placeButton(btn) } catch {}
+      }
+    }
+
+    /** 监听 DOM 变化 / 尺寸变化 / 滚动，重新摆位（合并到每帧一次）。 */
+    function watchPlacement() {
+      if (typeof document === 'undefined') return () => {}
+      let scheduled = false
+      const schedule = () => {
+        if (scheduled) return
+        scheduled = true
+        const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 16))
+        raf(() => { scheduled = false; placeAll() })
+      }
+      let observer = null
+      try {
+        observer = new MutationObserver(schedule)
+        observer.observe(document.body, { childList: true, subtree: true })
+      } catch {}
+      window.addEventListener('resize', schedule)
+      window.addEventListener('scroll', schedule, true)
+      schedule()
+      return () => {
+        try { observer && observer.disconnect() } catch {}
+        window.removeEventListener('resize', schedule)
+        window.removeEventListener('scroll', schedule, true)
+      }
+    }
 
     function noteText(data) {
       const created = Array.isArray(data?.created) ? data.created : []
@@ -32,12 +163,21 @@ window.__ModuleLoader__.load({
         try {
           ui.registerMessageAction({
             id: 'scan-characters',
-            label: '扫描人物入库',
-            when: ({ settled, text }) => settled === true && NON_EMPTY(text),
+            label: ACTION_LABEL,
+            when: ({ settled, text }) => settled === true && String(text ?? '').trim().length > 0,
             run: ({ gameId, turn }) => ui.callHost('dsh-tavern-people-library/scan', { gameId, turn }),
           })
         } catch (error) {
           console.warn('[人物库插件] 注册消息按钮失败：' + (error?.message || error))
+        }
+        try {
+          ensureStyle()
+          const stop = watchPlacement()
+          if (typeof ctx.effect === 'function') {
+            try { ctx.effect(() => () => stop()) } catch { void stop }
+          }
+        } catch (error) {
+          console.warn('[人物库插件] 图标按钮摆位失败：' + (error?.message || error))
         }
         try {
           if (typeof ui.registerMediaRenderer === 'function') {
