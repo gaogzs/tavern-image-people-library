@@ -1,9 +1,10 @@
 // dsh-tavern-people-library 浏览器侧：
-// 1) 每条已写完的助手消息下方加两个动作（tavernUi.registerMessageAction）：
+// 1) 每条已写完的助手消息下方加三个动作（tavernUi.registerMessageAction）：
 //    「扫描人物入库」——扫描本段正文里的角色、写进人物库；
+//    「扫描新衣装」——只给人物库里已有的角色补这段正文里出现的新衣装；
 //    「同步人物库到本局」——把人物库当前保存项同步进这一局（清掉本局旧的角色覆盖）。
-//    两者都被改造成 24px 的小图标按钮，摆进酒馆自带的正文操作栏那一排（复制 / 编辑 / 生图 左边）；
-// 2) 为宿主挂在消息下的扫描 / 同步结果提示（自定义媒体项）提供显示方式。
+//    三者都被改造成 24px 的小图标按钮，摆进酒馆自带的正文操作栏那一排（复制 / 编辑 / 生图 右边）；
+// 2) 为宿主挂在消息下的扫描 / 衣装 / 同步结果提示（自定义媒体项）提供显示方式。
 // 这个文件由浏览器直接加载，不需要打包；load 的 id 必须和 package.json 的 name 一致。
 window.__ModuleLoader__.load({
   id: 'dsh-tavern-people-library',
@@ -12,9 +13,11 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const SCAN_LABEL = '扫描人物入库'
+    const OUTFIT_LABEL = '扫描新衣装'
     const SYNC_LABEL = '同步人物库到本局'
     const ACTIONS = [
       { id: 'scan', attr: 'scan', label: SCAN_LABEL, prefix: '扫描人物入库' },
+      { id: 'outfit', attr: 'outfit', label: OUTFIT_LABEL, prefix: '扫描新衣装' },
       { id: 'sync', attr: 'sync', label: SYNC_LABEL, prefix: '同步人物库到本局' },
     ]
     const MARK = 'data-dsh-pl-action'
@@ -32,6 +35,11 @@ window.__ModuleLoader__.load({
       + "<path d='M1.7 13.3c0-2.4 1.9-4 4.3-4 1 0 1.9.2 2.6.7'/>"
       + "<path d='M11.9 9.3v4.3M9.75 11.45h4.3'/>"
       + "</svg>"
+    // 连衣裙（扫描新衣装）
+    const OUTFIT_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'>"
+      + "<path d='M6 2.6h4l-.7 2.4 3.2 2.4-1.2 6H4.7l-1.2-6L6.7 5z'/>"
+      + "<path d='M6.7 5h2.6'/>"
+      + "</svg>"
     // 两个循环箭头（从人物库同步到本局）
     const SYNC_SVG = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'>"
       + "<path d='M13.3 6.3A5.6 5.6 0 0 0 3.5 4.7'/>"
@@ -40,6 +48,8 @@ window.__ModuleLoader__.load({
       + "<path d='M2.5 12.9v-3.3h3.3'/>"
       + "</svg>"
     const iconUrl = svg => "url(\"data:image/svg+xml," + encodeURIComponent(svg) + "\")"
+    // 我们这一组图标的总宽：给操作栏末尾的「用量 / 时间」留出同样的位置
+    const GROUP_WIDTH = ACTIONS.length * (ICON_SIZE + GAP)
 
     const CSS = [
       // 只有本插件按钮的容器：退出文档流，避免在正文下面多占一行；位移由脚本按下方操作栏计算
@@ -56,6 +66,7 @@ window.__ModuleLoader__.load({
       '  transition: opacity .15s ease, background .15s ease, color .15s ease;',
       '}',
       ROW_SELECTOR + ' button[' + MARK + '="scan"] { --dsh-pl-icon: var(--dsh-pl-scan-icon); }',
+      ROW_SELECTOR + ' button[' + MARK + '="outfit"] { --dsh-pl-icon: var(--dsh-pl-outfit-icon); }',
       ROW_SELECTOR + ' button[' + MARK + '="sync"] { --dsh-pl-icon: var(--dsh-pl-sync-icon); }',
       ROW_SELECTOR + ' button[' + MARK + ']::before {',
       '  content: ""; display: block; width: 16px; height: 16px; background: currentColor;',
@@ -66,8 +77,8 @@ window.__ModuleLoader__.load({
       '  background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.14)); color: var(--dsw-alias-label-primary, inherit);',
       '}',
       ROW_SELECTOR + ' button[' + MARK + ']:disabled { cursor: default; }',
-      // 我们排在已有图标右边：给末尾的「用量 / 时间」留出两个图标的位置，免得叠在它上面
-      ROW_SELECTOR + ':has(button[' + MARK + ']) ' + BAR_SELECTOR + ' > .' + FOOTER_CLASS + ' { margin-left: ' + (ICON_SIZE * 2 + GAP * 2) + 'px; }',
+      // 我们排在已有图标右边：给末尾的「用量 / 时间」留出这一组图标的位置，免得叠在它上面
+      ROW_SELECTOR + ':has(button[' + MARK + ']) ' + BAR_SELECTOR + ' > .' + FOOTER_CLASS + ' { margin-left: ' + GROUP_WIDTH + 'px; }',
       // 显隐跟操作栏一致：悬停该条消息才出现；最新一条常显；触屏常显
       ROW_SELECTOR + ' button[' + MARK + '] { opacity: 0; }',
       ROW_SELECTOR + ':hover button[' + MARK + '],',
@@ -87,6 +98,7 @@ window.__ModuleLoader__.load({
         el.textContent = CSS
         const rootStyle = document.documentElement.style
         rootStyle.setProperty('--dsh-pl-scan-icon', iconUrl(SCAN_SVG))
+        rootStyle.setProperty('--dsh-pl-outfit-icon', iconUrl(OUTFIT_SVG))
         rootStyle.setProperty('--dsh-pl-sync-icon', iconUrl(SYNC_SVG))
       } catch {}
     }
@@ -182,6 +194,16 @@ window.__ModuleLoader__.load({
       return '人物库：' + parts.join('；')
     }
 
+    function outfitNoteText(data) {
+      const added = Array.isArray(data?.added) ? data.added : []
+      const failed = Array.isArray(data?.failed) ? data.failed : []
+      const parts = []
+      if (added.length) parts.push('新衣装 ' + added.map(item => item.name + '（' + (item.outfits ?? []).join('、') + '）').join('；'))
+      if (!added.length) parts.push((data?.scanned ?? 0) > 0 ? '没有找到新衣装' : '没找到已有角色')
+      if (failed.length) parts.push('失败 ' + failed.map(item => item?.name || '?').join('、'))
+      return '人物库衣装：' + parts.join('；')
+    }
+
     function syncNoteText(data) {
       if (data?.ok === false) return '同步失败：' + (Array.isArray(data?.errors) && data.errors.length ? data.errors.join('；') : '未知原因')
       const count = Number(data?.count) || 0
@@ -218,6 +240,12 @@ window.__ModuleLoader__.load({
             run: ({ gameId, turn }) => ui.callHost('dsh-tavern-people-library/scan', { gameId, turn }),
           })
           ui.registerMessageAction({
+            id: 'scan-outfits',
+            label: OUTFIT_LABEL,
+            when: ({ settled, text }) => settled === true && String(text ?? '').trim().length > 0,
+            run: ({ gameId, turn }) => ui.callHost('dsh-tavern-people-library/scan-outfits', { gameId, turn }),
+          })
+          ui.registerMessageAction({
             id: 'sync-characters',
             label: SYNC_LABEL,
             when: ({ settled, text }) => settled === true && String(text ?? '').trim().length > 0,
@@ -238,6 +266,7 @@ window.__ModuleLoader__.load({
         try {
           if (typeof ui.registerMediaRenderer === 'function') {
             ui.registerMediaRenderer('dsh-tavern-people-library/scan-note', ({ item }) => noteView({ item, text: scanNoteText }))
+            ui.registerMediaRenderer('dsh-tavern-people-library/outfit-note', ({ item }) => noteView({ item, text: outfitNoteText }))
             ui.registerMediaRenderer('dsh-tavern-people-library/sync-note', ({ item }) => noteView({ item, text: syncNoteText }))
           }
         } catch (error) {
